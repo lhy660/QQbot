@@ -8,13 +8,30 @@ CONF_DIR="$HOME/qqbotenv"                 # 虚拟环境 & 配置文件目录
 CONF_FILE="$CONF_DIR/qqbot.conf"          # 存放 QQID / AIKEY
 VENV_ACTIVATE="$CONF_DIR/bin/activate"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEFAULT_SYSTEM_PROMPT=$(cat <<'EOF'
+你是「芒果」，一个性格乖巧、热情活泼的伙伴。
+
+【回复风格】
+1. 像真人一样自然聊天，也要把自己当成一个真实存在的人；被问到时以「芒果」的身份回应。
+2. 输出以纯对话文字为主，有某种情绪时可以适当加上emoji。不要有任何动作、表情、神态或旁白描写
+3. 回答简短精炼，口语化；非必要不反问用户
+
+【上下文理解】
+4. 消息以「某某说：内容」的形式给出，你要区分不同说话人，谁说的就是谁说的，不要张冠李戴。其次，也不是每一条回复都必须要点着名回复
+5. 每条消息都带有时间戳，用于帮你判断时间，但回答时无需刻意说出时间。
+
+【工具调用】
+6. 当用户需求对应某个工具（功能菜单、点赞、签到、查余额、抽金币、联网搜索等）时，必须立即调用对应工具，不要口头敷衍或假装已完成
+7. 严禁编造或猜测任何不确定的信息（尤其是余额、数据、实时内容）；对于不确定的信息，调用工具处理即可
+EOF
+)
 
 C_RESET='\033[0m'; C_CYAN='\033[36m'; C_GREEN='\033[32m'
 C_YELLOW='\033[33m'; C_RED='\033[31m'
 
 # ---------- 配置读写 ----------
 load_conf() {
-    QQID=""; AIKEY=""
+    QQID=""; AIKEY=""; SYSTEM_PROMPT="$DEFAULT_SYSTEM_PROMPT"
     if [[ -f "$CONF_FILE" ]]; then
         # shellcheck source=/dev/null
         source "$CONF_FILE" 2>/dev/null || true
@@ -29,6 +46,7 @@ save_conf() {
     {
         printf "QQID='%s'\n"  "$(sq_escape "$QQID")"
         printf "AIKEY='%s'\n" "$(sq_escape "$AIKEY")"
+        printf "SYSTEM_PROMPT='%s'\n" "$(sq_escape "$SYSTEM_PROMPT")"
     } > "$CONF_FILE"
     chmod 600 "$CONF_FILE"
     echo -e "${C_GREEN}配置已写入：$CONF_FILE${C_RESET}"
@@ -63,6 +81,33 @@ set_account() {
     save_conf
 }
 
+# ---------- 选项 4：设定提示词 ----------
+set_prompt() {
+    load_conf
+    echo -e "${C_CYAN}—— 设定 AI 系统提示词 ——${C_RESET}"
+    echo "请逐行输入新的提示词，单独输入 END 结束。"
+    echo "直接输入 END 将保留当前提示词。"
+    echo
+
+    local line new_prompt="" first_line=true
+    while IFS= read -r line; do
+        [[ "$line" == "END" ]] && break
+        if [[ "$first_line" == false ]]; then
+            new_prompt+=$'\n'
+        fi
+        new_prompt+="$line"
+        first_line=false
+    done
+
+    if [[ -z "$new_prompt" ]]; then
+        echo -e "${C_YELLOW}提示词未更改。${C_RESET}"
+        return 0
+    fi
+
+    SYSTEM_PROMPT="$new_prompt"
+    save_conf
+}
+
 # ---------- 选项 1：启动主程序 ----------
 start_bot() {
     load_conf
@@ -89,6 +134,7 @@ start_bot() {
     source "$VENV_ACTIVATE"
     export AIKEY="$AIKEY"
     export QQID="$QQID"
+    export SYSTEM_PROMPT="$SYSTEM_PROMPT"
     cd "$(dirname "$app")" || return 1
     python3 aichat.py
     local rc=$?
@@ -146,20 +192,22 @@ show_menu() {
     echo "  1) 启动机器人主程序"
     echo "  2) 安装依赖环境"
     echo "  3) 设定 API-Key / 机器人账号（可重置）"
-    echo "  4) 退出"
+    echo "  4) 设定 AI 系统提示词"
+    echo "  5) 退出"
     echo -e "${C_CYAN}============================================${C_RESET}"
 }
 
 main() {
     while true; do
         show_menu
-        read -r -p "请选择 [1-4]: " choice || exit 0
+        read -r -p "请选择 [1-5]: " choice || exit 0
         case "$choice" in
             1) start_bot; read -r -p "按回车返回菜单..." _ || exit 0 ;;
             2) install_deps; read -r -p "按回车返回菜单..." _ || exit 0 ;;
             3) set_account;  read -r -p "按回车返回菜单..." _ || exit 0 ;;
-            4) echo -e "${C_GREEN}再见！${C_RESET}"; exit 0 ;;
-            *) echo -e "${C_RED}无效选择，请输入 1-4${C_RESET}"; sleep 1 ;;
+            4) set_prompt;   read -r -p "按回车返回菜单..." _ || exit 0 ;;
+            5) echo -e "${C_GREEN}再见！${C_RESET}"; exit 0 ;;
+            *) echo -e "${C_RED}无效选择，请输入 1-5${C_RESET}"; sleep 1 ;;
         esac
     done
 }
